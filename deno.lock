@@ -1,0 +1,16 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:@webnn/types@*": "0.1.1"
+  },
+  "npm": {
+    "@webnn/types@0.1.1": {
+      "integrity": "sha512-rmnVanFvngGP9Jrde6JGZohgRv0LcNzuwadcjjq4HWOm2QM4j3lM1tRTi5O+Ma4hMcWmzW6wBwVvQHS8TLnL3w=="
+    }
+  },
+  "workspace": {
+    "dependencies": [
+      "npm:@webnn/types@*"
+    ]
+  }
+}
