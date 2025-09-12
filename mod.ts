@@ -1,3 +1,8 @@
+/**
+ * Module internal constructor key.
+ */
+const INTERNAL_CONSTRUCTOR = Symbol("module internal constructor key");
+
 export type MLPowerPreference =
   | "default"
   | "high-performance"
@@ -8,16 +13,39 @@ export interface MLContextOptions {
 }
 
 export class ML {
-  constructor() {
-    throw "unimplemented";
-  }
+  constructor() {}
 
-  createContext(options: MLContextOptions): Promise<MLContext>;
+  createContext(options?: MLContextOptions): Promise<MLContext>;
   createContext(device: GPUDevice): Promise<MLContext>;
-  createContext(
+  async createContext(
     arg0?: MLContextOptions | GPUDevice,
   ): Promise<MLContext> {
-    throw "unimplemented";
+    let context: MLContext;
+    // TODO: no device creation
+    if (arg0 instanceof GPUDevice) {
+      const device = arg0;
+      context = new MLContext(
+        INTERNAL_CONSTRUCTOR,
+        "webgpu",
+        "default",
+        device,
+      );
+    } else {
+      const options = arg0;
+      const powerPreference = options?.powerPreference == "default"
+        ? undefined
+        : options?.powerPreference;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference });
+      const device = await adapter?.requestDevice();
+      if (!device) throw new DOMException("NotSupportedError");
+      context = new MLContext(
+        INTERNAL_CONSTRUCTOR,
+        "default",
+        options?.powerPreference ?? "default",
+        device,
+      );
+    }
+    return context;
   }
 }
 
@@ -29,8 +57,26 @@ export type AllowSharedBufferSource =
   | ArrayBufferView;
 
 export class MLContext {
-  constructor() {
-    throw "unimplemented";
+  // slots
+  #contextType: "default" | "webgpu";
+  #powerPreference: MLPowerPreference;
+  #device: GPUDevice;
+  #lost: Promise<MLContextLostInfo>;
+
+  constructor(
+    internal: typeof INTERNAL_CONSTRUCTOR,
+    contextType: "default" | "webgpu",
+    powerPreference: MLPowerPreference,
+    device: GPUDevice,
+  ) {
+    if (internal !== INTERNAL_CONSTRUCTOR) {
+      throw new TypeError("Illegal constructor");
+    }
+    this.#contextType = contextType;
+    this.#powerPreference = powerPreference;
+    this.#device = device;
+    // TODO(upstream): https://github.com/denoland/deno/issues/28521
+    this.#lost = device.lost?.then((device) => ({ message: device.message }));
   }
 
   dispatch(graph: MLGraph, inputs: MLNamedTensors, outputs: MLNamedTensors) {
@@ -69,12 +115,16 @@ export class MLContext {
   }
 
   destroy() {
-    throw "unimplemented";
+    this.#device.destroy();
   }
 
   get lost() {
-    throw "unimplemented";
+    return this.#lost;
   }
+}
+
+export interface MLContextLostInfo {
+  message: string;
 }
 
 export interface MLOpSupporteLimits {
