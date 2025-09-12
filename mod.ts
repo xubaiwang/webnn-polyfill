@@ -21,7 +21,6 @@ export class ML {
     arg0?: MLContextOptions | GPUDevice,
   ): Promise<MLContext> {
     let context: MLContext;
-    // TODO: no device creation
     if (arg0 instanceof GPUDevice) {
       const device = arg0;
       context = new MLContext(
@@ -84,14 +83,34 @@ export class MLContext {
   }
 
   createTensor(descriptor: MLTensorDescriptor): Promise<MLTensor> {
-    throw "unimplemented";
+    const size = descriptor.shape.reduce((a, b) => a * b) *
+      datatypeByteLength(descriptor.dataType);
+    let usage = GPUBufferUsage.STORAGE;
+    if (descriptor.readable) usage |= GPUBufferUsage.COPY_SRC;
+    if (descriptor.writable) usage |= GPUBufferUsage.COPY_DST;
+    const data = this.#device.createBuffer({ size, usage });
+    return Promise.resolve(
+      new MLTensor(INTERNAL_CONSTRUCTOR, this, descriptor, data, false),
+    );
   }
 
   createConstantTensor(
     descriptor: MLOperandDescriptor,
     inputData: AllowSharedBufferSource,
   ): Promise<MLTensor> {
-    throw "unimplemented";
+    const size = descriptor.shape.reduce((a, b) => a * b) *
+      datatypeByteLength(descriptor.dataType);
+    const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+    const data = this.#device.createBuffer({ size, usage });
+    this.#device.queue.writeBuffer(
+      data,
+      0,
+      // TODO: typescript buffer source incompat
+      inputData as BufferSource,
+    );
+    return Promise.resolve(
+      new MLTensor(INTERNAL_CONSTRUCTOR, this, descriptor, data, false),
+    );
   }
 
   readTensor(tensor: MLTensor): Promise<ArrayBuffer>;
@@ -186,6 +205,23 @@ export type MLOperandDataType =
   | "int8"
   | "uint8";
 
+function datatypeByteLength(dt: MLOperandDataType): number {
+  switch (dt) {
+    case "float32":
+    case "int32":
+    case "uint32":
+      return 4;
+    case "int64":
+    case "uint64":
+      return 8;
+    case "float16":
+      return 2;
+    case "int8":
+    case "uint8":
+      return 1;
+  }
+}
+
 export interface MLOperandDescriptor {
   dataType: MLOperandDataType;
   shape: number[];
@@ -211,17 +247,51 @@ export interface MLTensorDescriptor extends MLOperandDescriptor {
 }
 
 export class MLTensor {
-  constructor() {
-    throw "unimplemented";
+  #context: MLContext;
+  #descriptor: MLTensorDescriptor;
+  #pendingPromises = new Set<Promise<void>>();
+  #isDestroyed: boolean = false;
+  #data: GPUBuffer;
+  #isConstant: boolean;
+  constructor(
+    internal: typeof INTERNAL_CONSTRUCTOR,
+    context: MLContext,
+    descriptor: MLTensorDescriptor,
+    data: GPUBuffer,
+    isConstant: boolean,
+  ) {
+    if (internal != INTERNAL_CONSTRUCTOR) {
+      throw new TypeError("Illegal constructor");
+    }
+    this.#context = context;
+    this.#descriptor = { ...descriptor };
+    this.#data = data;
+    this.#isConstant = isConstant;
   }
-  readonly dataType: MLOperandDataType;
-  readonly shape: ReadonlyArray<number>;
-  readonly readable: boolean;
-  readonly writable: boolean;
-  readonly constant: boolean;
+
+  get dataType(): MLOperandDataType {
+    return this.#descriptor.dataType;
+  }
+
+  get shape(): ReadonlyArray<number> {
+    return this.#descriptor.shape;
+  }
+
+  get readable(): boolean {
+    return this.#descriptor.readable ?? false;
+  }
+
+  get writable(): boolean {
+    return this.#descriptor.writable ?? false;
+  }
+
+  get constant(): boolean {
+    return this.#isConstant;
+  }
 
   destroy() {
-    throw "unimplemented";
+    this.#isDestroyed = true;
+    this.#data.destroy();
   }
 }
 
